@@ -553,6 +553,21 @@ public interface ViaVersionConfig extends Config {
 default boolean convertLegacyComponentNbt() { return false; }
 
     /**
+     * Dot separated path into an item's legacy nbt holding a string to derive {@code minecraft:item_model} from,
+     * for servers older than the version that added the component. Empty if disabled.
+     *
+     * @return nbt path, empty if disabled
+     */
+    String itemModelNbtPath();
+
+    /**
+     * Namespace of the key derived by {@link #itemModelNbtPath()}.
+     *
+     * @return namespace
+     */
+    String itemModelNamespace();
+
+    /**
      * If enabled, ViaVersion will send the native client version to the server on connect via a plugin message.
      *
      * @return true if enabled

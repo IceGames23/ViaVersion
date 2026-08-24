@@ -478,6 +478,12 @@ public final class BlockItemPacketRewriter1_21_2 extends StructuredItemRewriter<
         if (Via.getConfig().convertLegacyComponentNbt()) {
             LegacyComponentConverter.convertLegacyComponents(item);
         }
+
+        // Item model derived from legacy nbt already present on the item
+        final String itemModelNbtPath = Via.getConfig().itemModelNbtPath();
+        if (!itemModelNbtPath.isEmpty()) {
+            LegacyComponentConverter.deriveItemModel(item, itemModelNbtPath, Via.getConfig().itemModelNamespace());
+        }
         return item;
     }
 

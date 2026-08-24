@@ -23,10 +23,12 @@ import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.minecraft.item.StructuredItem;
 import com.viaversion.viaversion.api.minecraft.item.data.Equippable;
+import com.viaversion.viaversion.api.minecraft.item.data.ItemModel;
 import com.viaversion.viaversion.api.protocol.Protocol;
 import com.viaversion.viaversion.common.PlatformTestBase;
 import com.viaversion.viaversion.protocols.v1_21to1_21_2.Protocol1_21To1_21_2;
 import com.viaversion.viaversion.protocols.v1_21to1_21_2.rewriter.LegacyComponentConverter;
+import com.viaversion.viaversion.util.Key;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -160,6 +162,86 @@ class LegacyComponentConverterTest extends PlatformTestBase {
 
         Assertions.assertDoesNotThrow(() -> LegacyComponentConverter.convertLegacyComponents(item));
         Assertions.assertNull(item.dataContainer().get(StructuredDataKey.EQUIPPABLE1_21_2));
+    }
+
+    private static Item itemWithCustomData(final CompoundTag customData) {
+        final Item item = new StructuredItem(1, 1);
+        item.dataContainer().setIdLookup(protocol, true);
+        item.dataContainer().set(StructuredDataKey.CUSTOM_DATA, customData);
+        return item;
+    }
+
+    private static CompoundTag nestedId(final String id) {
+        final CompoundTag extraAttributes = new CompoundTag();
+        extraAttributes.putString("id", id);
+
+        final CompoundTag customData = new CompoundTag();
+        customData.put("ExtraAttributes", extraAttributes);
+        return customData;
+    }
+
+    @Test
+    void testItemModelIsDerivedFromNestedPath() {
+        final Item item = itemWithCustomData(nestedId("TRASH_UNIFORM_T1"));
+        LegacyComponentConverter.deriveItemModel(item, "ExtraAttributes.id", "afterpack");
+
+        final ItemModel model = item.dataContainer().get(StructuredDataKey.ITEM_MODEL);
+        Assertions.assertNotNull(model, "item model was not derived");
+        Assertions.assertEquals("afterpack", model.key().namespace());
+        Assertions.assertEquals("trash_uniform_t1", model.key().path(), "the value should be lowercased");
+    }
+
+    @Test
+    void testItemModelIsDerivedFromTopLevelPath() {
+        final CompoundTag customData = new CompoundTag();
+        customData.putString("id", "Helmet");
+
+        final Item item = itemWithCustomData(customData);
+        LegacyComponentConverter.deriveItemModel(item, "id", "minecraft");
+
+        final ItemModel model = item.dataContainer().get(StructuredDataKey.ITEM_MODEL);
+        Assertions.assertNotNull(model);
+        Assertions.assertEquals("minecraft", model.key().namespace());
+        Assertions.assertEquals("helmet", model.key().path());
+    }
+
+    @Test
+    void testMissingItemModelPathIsIgnored() {
+        final Item item = itemWithCustomData(nestedId("TRASH_UNIFORM_T1"));
+        LegacyComponentConverter.deriveItemModel(item, "SomethingElse.id", "afterpack");
+
+        Assertions.assertNull(item.dataContainer().get(StructuredDataKey.ITEM_MODEL), "a missing path should be ignored");
+    }
+
+    @Test
+    void testInvalidItemModelValueIsIgnored() {
+        // Would throw in the 1.21.5+ hash codec, which is far away from here
+        final Item item = itemWithCustomData(nestedId("Not A Valid Key"));
+        LegacyComponentConverter.deriveItemModel(item, "ExtraAttributes.id", "afterpack");
+
+        Assertions.assertNull(item.dataContainer().get(StructuredDataKey.ITEM_MODEL), "an invalid value should be ignored");
+    }
+
+    @Test
+    void testExistingItemModelIsNotOverridden() {
+        final Item item = itemWithCustomData(nestedId("TRASH_UNIFORM_T1"));
+        item.dataContainer().set(StructuredDataKey.ITEM_MODEL, new ItemModel(Key.of("example:explicit")));
+        LegacyComponentConverter.deriveItemModel(item, "ExtraAttributes.id", "afterpack");
+
+        final ItemModel model = item.dataContainer().get(StructuredDataKey.ITEM_MODEL);
+        Assertions.assertNotNull(model);
+        Assertions.assertEquals("explicit", model.key().path(), "an explicit item model should win");
+    }
+
+    @Test
+    void testItemModelNbtIsLeftInCustomData() {
+        // The legacy nbt is handed back to the backend server as-is, so it must survive the derivation
+        final Item item = itemWithCustomData(nestedId("TRASH_UNIFORM_T1"));
+        LegacyComponentConverter.deriveItemModel(item, "ExtraAttributes.id", "afterpack");
+
+        final CompoundTag customData = item.dataContainer().get(StructuredDataKey.CUSTOM_DATA);
+        Assertions.assertNotNull(customData);
+        Assertions.assertEquals("TRASH_UNIFORM_T1", customData.getCompoundTag("ExtraAttributes").getString("id"));
     }
 
     @Test

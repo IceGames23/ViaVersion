@@ -27,8 +27,10 @@ import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.minecraft.item.data.EnumTypes;
 import com.viaversion.viaversion.api.minecraft.item.data.Equippable;
+import com.viaversion.viaversion.api.minecraft.item.data.ItemModel;
 import com.viaversion.viaversion.util.Key;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -42,6 +44,9 @@ import java.util.function.BiConsumer;
  * <p>
  * This is the inverse of {@link com.viaversion.viaversion.protocols.v1_20_3to1_20_5.rewriter.StructuredDataConverter},
  * and belongs in the protocol that first supports the components it converts.
+ * <p>
+ * {@link #deriveItemModel(Item, String, String)} covers the same gap without an explicit declaration, for servers
+ * whose items already carry an identifier a model can be built from.
  */
 public final class LegacyComponentConverter {
 
@@ -54,6 +59,12 @@ public final class LegacyComponentConverter {
     private static final Holder<SoundEvent> DEFAULT_SHEARING_SOUND = Holder.of(new SoundEvent("minecraft:item.shears.snip", null));
 
     private static final Map<String, BiConsumer<CompoundTag, StructuredDataContainer>> CONVERTERS = new HashMap<>();
+
+    /**
+     * Split form of the last nbt path passed to {@link #deriveItemModel(Item, String, String)}, held as a single
+     * reference so a config reload cannot be observed half applied.
+     */
+    private static volatile NbtPath cachedItemModelPath;
 
     static {
         register("equippable", LegacyComponentConverter::convertEquippable);
@@ -92,6 +103,62 @@ public final class LegacyComponentConverter {
                 converter.accept(componentTag, container);
             }
         }
+    }
+
+    /**
+     * Derives {@link StructuredDataKey#ITEM_MODEL} from a string already present in the item's legacy nbt, so that
+     * servers can give existing items a model without retagging them. Items already carrying an item model, and
+     * values that do not form a valid key, are left alone.
+     *
+     * @param item      non-empty item, already converted to data components
+     * @param nbtPath   dot separated path to the string, e.g. {@code ExtraAttributes.id}
+     * @param namespace namespace of the resulting key
+     */
+    public static void deriveItemModel(final Item item, final String nbtPath, final String namespace) {
+        final StructuredDataContainer container = item.dataContainer();
+        if (container.has(StructuredDataKey.ITEM_MODEL)) {
+            return;
+        }
+
+        CompoundTag tag = container.get(StructuredDataKey.CUSTOM_DATA);
+        if (tag == null) {
+            return;
+        }
+
+        final String[] path = splitPath(nbtPath);
+        for (int i = 0; i < path.length - 1; i++) {
+            tag = tag.getCompoundTag(path[i]);
+            if (tag == null) {
+                return;
+            }
+        }
+
+        final String value = tag.getString(path[path.length - 1]);
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+
+        // Key paths have to be lowercase, item ids on legacy servers usually are not
+        final String identifier = namespace + ':' + value.toLowerCase(Locale.ROOT);
+        if (!Key.isValid(identifier)) {
+            return;
+        }
+
+        container.set(StructuredDataKey.ITEM_MODEL, new ItemModel(Key.of(identifier)));
+    }
+
+    private static String[] splitPath(final String nbtPath) {
+        final NbtPath cached = cachedItemModelPath;
+        if (cached != null && cached.source().equals(nbtPath)) {
+            return cached.elements();
+        }
+
+        final String[] elements = nbtPath.split("\\.");
+        cachedItemModelPath = new NbtPath(nbtPath, elements);
+        return elements;
+    }
+
+    private record NbtPath(String source, String[] elements) {
     }
 
     private static void convertEquippable(final CompoundTag tag, final StructuredDataContainer container) {
