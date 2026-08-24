@@ -550,7 +550,9 @@ public interface ViaVersionConfig extends Config {
      *
      * @return true if enabled
      */
-default boolean convertLegacyComponentNbt() { return false; }
+    default boolean convertLegacyComponentNbt() {
+        return false;
+    }
 
     /**
      * Dot separated path into an item's legacy nbt holding a string to derive {@code minecraft:item_model} from,
@@ -558,14 +560,18 @@ default boolean convertLegacyComponentNbt() { return false; }
      *
      * @return nbt path, empty if disabled
      */
-    String itemModelNbtPath();
+    default String itemModelNbtPath() {
+        return "";
+    }
 
     /**
      * Namespace of the key derived by {@link #itemModelNbtPath()}.
      *
      * @return namespace
      */
-    String itemModelNamespace();
+    default String itemModelNamespace() {
+        return "minecraft";
+    }
 
     /**
      * If enabled, ViaVersion will send the native client version to the server on connect via a plugin message.
